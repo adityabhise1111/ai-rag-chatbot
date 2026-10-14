@@ -10,7 +10,7 @@ export async function POST(req: Request) {
   const { messages } = await req.json();
 
   const result = streamText({
-    model: nvidia('ok'),
+    model: nvidia('openai/gpt-oss-20b'),
     messages: await convertToModelMessages(messages),
   });
 
