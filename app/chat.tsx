@@ -14,6 +14,7 @@ import {
   AlertCircle,
   Copy,
   Check,
+  FileUp,
   RotateCcw,
   Trash2,
   Moon,
@@ -23,6 +24,7 @@ import {
   ChevronDown,
   Layers,
   Cpu,
+  LoaderCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -36,6 +38,11 @@ type RagStatusInfo = {
   status: 'classifying' | 'searching' | 'direct' | 'generating' | 'error';
   message: string;
 };
+
+type PdfUploadStatus =
+  | { status: 'uploading' | 'processing'; filename: string }
+  | { status: 'ready'; filename: string; chunksCreated: number }
+  | { status: 'error'; filename: string; message: string };
 
 const SUGGESTED_PROMPTS = [
   {
@@ -66,8 +73,10 @@ export default function Chat() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isDarkMode, setIsDarkMode] = useState(true);
   const [activeTab, setActiveTab] = useState<'chat' | 'pipeline'>('chat');
+  const [pdfUpload, setPdfUpload] = useState<PdfUploadStatus | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const pdfInputRef = useRef<HTMLInputElement>(null);
 
   const { messages, sendMessage, status, error, setMessages } = useChat({
     transport: new DefaultChatTransport({ api: '/api/chat' }),
@@ -83,6 +92,8 @@ export default function Chat() {
   });
 
   const isLoading = status === 'submitted' || status === 'streaming';
+  const isUploadingPdf =
+    pdfUpload?.status === 'uploading' || pdfUpload?.status === 'processing';
 
   // Toggle theme
   useEffect(() => {
@@ -112,11 +123,68 @@ export default function Chat() {
   const handleFormSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const text = input.trim();
-    if (!text || isLoading) return;
+    if (!text || isLoading || isUploadingPdf) return;
 
     setRagStatus(null);
     sendMessage({ text });
     setInput('');
+  };
+
+  const handlePdfUpload = async (
+    event: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+
+    if (!file) return;
+
+    setPdfUpload({ status: 'uploading', filename: file.name });
+
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+
+      const uploadResponse = await fetch('/api/document/upload', {
+        method: 'POST',
+        body: formData,
+      });
+      const uploadResult: {
+        document?: { id: string };
+        error?: string;
+      } = await uploadResponse.json();
+
+      if (!uploadResponse.ok || !uploadResult.document?.id) {
+        throw new Error(uploadResult.error ?? 'PDF upload failed.');
+      }
+
+      setPdfUpload({ status: 'processing', filename: file.name });
+
+      const processResponse = await fetch('/api/document/process', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ documentId: uploadResult.document.id }),
+      });
+      const processResult: {
+        chunksCreated?: number;
+        error?: string;
+      } = await processResponse.json();
+
+      if (!processResponse.ok) {
+        throw new Error(processResult.error ?? 'PDF processing failed.');
+      }
+
+      setPdfUpload({
+        status: 'ready',
+        filename: file.name,
+        chunksCreated: processResult.chunksCreated ?? 0,
+      });
+    } catch (error) {
+      setPdfUpload({
+        status: 'error',
+        filename: file.name,
+        message: error instanceof Error ? error.message : 'PDF upload failed.',
+      });
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -131,7 +199,7 @@ export default function Chat() {
       case 'classifying':
         return {
           icon: <Brain className="h-3.5 w-3.5 animate-pulse text-purple-400" />,
-          label: 'Mercury Decide',
+          label: 'Perplexity Decision',
           variant: 'purple' as const,
           bgClass: 'bg-purple-500/10 border-purple-500/20 text-purple-400',
         };
@@ -357,14 +425,14 @@ export default function Chat() {
                 Knowledge at your fingertips
               </h2>
               <p className="mt-2 max-w-md text-sm text-muted-foreground">
-                Ask anything. The assistant autonomously classifies queries using Mercury Decide, retrieves deep context from Supabase, or provides instant direct answers.
+                Ask anything. The assistant autonomously classifies queries with Perplexity, retrieves deep context from Supabase, or provides instant direct answers.
               </p>
 
               {/* Feature Badges */}
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                 <Badge variant="outline" className="gap-1.5 py-1 text-xs font-normal">
                   <Brain className="h-3.5 w-3.5 text-purple-400" />
-                  Mercury Intent Classifier
+                  Perplexity Intent Classifier
                 </Badge>
                 <Badge variant="outline" className="gap-1.5 py-1 text-xs font-normal">
                   <Search className="h-3.5 w-3.5 text-sky-400" />
@@ -554,6 +622,28 @@ export default function Chat() {
             onSubmit={handleFormSubmit}
             className="relative flex flex-col rounded-2xl border border-input bg-card shadow-lg transition-all focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20"
           >
+            {pdfUpload && (
+              <p
+                role={pdfUpload.status === 'error' ? 'alert' : 'status'}
+                aria-live="polite"
+                className={`px-4 pt-3 text-xs ${
+                  pdfUpload.status === 'error'
+                    ? 'text-rose-500'
+                    : pdfUpload.status === 'ready'
+                      ? 'text-emerald-500'
+                      : 'text-muted-foreground'
+                }`}
+              >
+                {pdfUpload.status === 'uploading' &&
+                  `Uploading ${pdfUpload.filename}…`}
+                {pdfUpload.status === 'processing' &&
+                  `Creating searchable embeddings for ${pdfUpload.filename}…`}
+                {pdfUpload.status === 'ready' &&
+                  `${pdfUpload.filename} is ready (${pdfUpload.chunksCreated} searchable chunks). PDFs are kept for 1 hour.`}
+                {pdfUpload.status === 'error' &&
+                  `${pdfUpload.filename}: ${pdfUpload.message}`}
+              </p>
+            )}
             <Textarea
               ref={textareaRef}
               rows={1}
@@ -561,21 +651,48 @@ export default function Chat() {
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder="Ask anything or query uploaded documents... (Enter to send, Shift+Enter for new line)"
-              disabled={isLoading}
+              disabled={isLoading || isUploadingPdf}
               className="min-h-[50px] max-h-36 resize-none border-0 bg-transparent px-4 py-3.5 text-sm shadow-none focus-visible:ring-0 focus-visible:outline-none"
             />
 
             <div className="flex items-center justify-between border-t border-border/40 px-3 py-2 bg-muted/20 rounded-b-2xl">
               <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Brain className="h-3.5 w-3.5 text-blue-500" />
-                <span className="hidden sm:inline">RAG Auto-Router Enabled</span>
+                <input
+                  ref={pdfInputRef}
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  className="hidden"
+                  onChange={handlePdfUpload}
+                  tabIndex={-1}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isLoading || isUploadingPdf}
+                  onClick={() => pdfInputRef.current?.click()}
+                  aria-label="Upload a PDF"
+                  title="Upload a PDF (maximum 4 MB)"
+                  className="h-8 gap-1.5 rounded-lg px-2.5 text-xs"
+                >
+                  {isUploadingPdf ? (
+                    <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <FileUp className="h-3.5 w-3.5" />
+                  )}
+                  <span>Upload PDF</span>
+                </Button>
+                <span className="hidden sm:inline">
+                  <Brain className="mr-1 inline h-3.5 w-3.5 text-blue-500" />
+                  RAG Auto-Router Enabled
+                </span>
               </div>
 
               <div className="flex items-center gap-2">
                 <Button
                   type="submit"
                   size="sm"
-                  disabled={isLoading || !input.trim()}
+                  disabled={isLoading || isUploadingPdf || !input.trim()}
                   className="h-8 gap-1.5 rounded-lg px-3.5 text-xs font-semibold bg-primary hover:bg-primary/90 transition-all shadow-xs"
                 >
                   {isLoading ? (

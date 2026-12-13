@@ -2,11 +2,12 @@
 import { NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase/server';
 import pdf from 'pdf-parse/lib/pdf-parse.js';
+import { cleanupExpiredDocuments } from '@/lib/documents/cleanup-expired';
 
 // export const runtime = 'nodejs';
 // export const maxDuration = 60;
 
-const EMBEDDING_MODEL = 'nvidia/nemotron-3-embed-1b';
+const EMBEDDING_MODEL = 'nvidia/nemotron-3.5-embed-1b';
 const CHUNK_SIZE = 1000;
 const CHUNK_OVERLAP = 150;
 
@@ -67,6 +68,8 @@ export async function POST(req: Request) {
   let documentId: string | undefined;
 
   try {
+    await cleanupExpiredDocuments();
+
     const body = await req.json();
     documentId = body.documentId;
 

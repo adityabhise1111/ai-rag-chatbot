@@ -9,13 +9,14 @@ import {
 } from 'ai';
 import { supabase } from '@/lib/supabase/server';
 import { decideRag } from '@/lib/rag/decide';
+import { cleanupExpiredDocuments } from '@/lib/documents/cleanup-expired';
 
 const openrouter = createOpenAI({
   apiKey: process.env.OPEN_ROUTER_KEY,
   baseURL: 'https://openrouter.ai/api/v1',
 });
 
-const EMBEDDING_MODEL = 'nvidia/nemotron-3-embed-1b';
+const EMBEDDING_MODEL = 'nvidia/nemotron-3.5-embed-1b';
 
 type RagStatus =
   | 'classifying'
@@ -89,13 +90,15 @@ export async function POST(req: Request) {
     );
   }
 
+  await cleanupExpiredDocuments();
+
   const stream = createUIMessageStream({
     execute: async ({ writer }) => {
       try {
         sendStatus(
           writer,
           'classifying',
-          'Mercury Decide is classifying your question…',
+          'Perplexity is classifying your question…',
         );
 
         let decision: 'rag' | 'direct';
@@ -103,7 +106,7 @@ export async function POST(req: Request) {
         try {
           decision = await decideRag(question);
         } catch (error) {
-          console.error('Mercury Decide failed; falling back to RAG:', error);
+          console.error('Perplexity decision failed; falling back to RAG:', error);
           decision = 'rag';
         }
 
@@ -121,7 +124,7 @@ export async function POST(req: Request) {
           const { data: chunks, error: searchError } =
             await supabase.rpc('match_document_chunks', {
               query_embedding: queryEmbedding,
-              match_count: 5,
+              match_count: 50,
               filter_document_id: null,
             });
 
@@ -140,8 +143,9 @@ export async function POST(req: Request) {
             documentIds.length
               ? await supabase
                   .from('documents')
-                  .select('id, filename')
+                  .select('id, filename, expires_at')
                   .in('id', documentIds)
+                  .gt('expires_at', new Date().toISOString())
               : { data: [], error: null };
 
           if (documentsError) throw documentsError;
@@ -151,6 +155,10 @@ export async function POST(req: Request) {
           );
 
           context = (chunks ?? [])
+            .filter((chunk: { document_id: string }) =>
+              filenameById.has(chunk.document_id),
+            )
+            .slice(0, 5)
             .map(
               (
                 chunk: { document_id: string; chunk_id: number; content: string },

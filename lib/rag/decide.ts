@@ -21,7 +21,7 @@ export async function decideRag(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: 'inception/mercury-decide:free',
+        model: 'perplexity/pplx-decider-flash-v1.3:free',
         state: {
           latestQuestion: question,
           task: 'Choose whether this question requires searching uploaded PDF documents.',
@@ -44,7 +44,7 @@ export async function decideRag(
 
   if (!response.ok) {
     throw new Error(
-      `Mercury Decide failed: ${response.status} ${await response.text()}`,
+      `Perplexity decision failed: ${response.status} ${await response.text()}`,
     );
   }
 
@@ -56,7 +56,7 @@ export async function decideRag(
     route?.type !== 'choice' ||
     !['rag', 'direct'].includes(route.choice)
   ) {
-    throw new Error('Invalid routing decision from Mercury Decide');
+    throw new Error('Invalid routing decision from Perplexity');
   }
 
   console.log('RAG route:', route.choice);

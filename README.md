@@ -1,20 +1,38 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+This is a [Next.js](https://nextjs.org) PDF chat app. PDFs are uploaded to the configured Supabase Storage bucket, processed into searchable embeddings, and automatically removed with their database chunks after one hour.
 
 ## Getting Started
 
-First, run the development server:
+Install dependencies and run the development server:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
 pnpm dev
-# or
-bun dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+
+## PDF uploads and expiration
+
+Set `SUPABASE_STORAGE_BUCKET` to the name of the private Supabase Storage bucket. Use the **Upload PDF** button in chat; files up to 4 MB are processed automatically.
+
+Run this in the Supabase SQL Editor to enable one-hour expiration:
+
+```sql
+ALTER TABLE public.documents
+  ADD COLUMN IF NOT EXISTS expires_at timestamptz;
+
+UPDATE public.documents
+SET expires_at = now() + interval '1 hour'
+WHERE expires_at IS NULL;
+
+ALTER TABLE public.documents
+  ALTER COLUMN expires_at SET DEFAULT (now() + interval '1 hour'),
+  ALTER COLUMN expires_at SET NOT NULL;
+
+CREATE INDEX IF NOT EXISTS documents_expires_at_idx
+  ON public.documents (expires_at);
+```
+
+Expired PDFs and their chunks are cleaned up when the next upload, processing, or chat request reaches the app. If the app receives no requests, cleanup waits until a later request.
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 

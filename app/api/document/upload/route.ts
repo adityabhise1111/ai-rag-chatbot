@@ -1,7 +1,7 @@
 
 import { NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase/server';
-
+import { cleanupExpiredDocuments } from '@/lib/documents/cleanup-expired';
 
 const MAX_FILE_SIZE = 4 * 1024 * 1024; // 4 MB
 
@@ -9,6 +9,8 @@ export async function POST(req: Request) {
   let storagePath: string | null = null;
 
   try {
+    await cleanupExpiredDocuments();
+
     const formData = await req.formData();
     const file = formData.get('file') ?? formData.get('File');
 
@@ -78,8 +80,17 @@ export async function POST(req: Request) {
       const bucket = process.env.SUPABASE_STORAGE_BUCKET;
 
       if (bucket) {
-        await supabase.storage.from(bucket).remove([storagePath])
-          .catch(() => {});
+        try {
+          const { error: cleanupError } = await supabase.storage
+            .from(bucket)
+            .remove([storagePath]);
+
+          if (cleanupError) {
+            console.error('Failed to remove orphaned PDF:', cleanupError);
+          }
+        } catch (cleanupError) {
+          console.error('Failed to remove orphaned PDF:', cleanupError);
+        }
       }
     }
 
