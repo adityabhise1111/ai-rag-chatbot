@@ -128,7 +128,12 @@ export async function POST(req: Request) {
           if (searchError) throw searchError;
 
           const documentIds = [
-            ...new Set((chunks ?? []).map((chunk) => chunk.document_id)),
+            ...new Set(
+              (chunks ?? []).map(
+                (chunk: { document_id: string; chunk_id: number; content: string }) =>
+                  chunk.document_id,
+              ),
+            ),
           ];
 
           const { data: documents, error: documentsError } =
@@ -146,15 +151,20 @@ export async function POST(req: Request) {
           );
 
           context = (chunks ?? [])
-            .map((chunk, index) => {
-              const filename =
-                filenameById.get(chunk.document_id) ?? 'Unknown document';
+            .map(
+              (
+                chunk: { document_id: string; chunk_id: number; content: string },
+                index: number,
+              ) => {
+                const filename =
+                  filenameById.get(chunk.document_id) ?? 'Unknown document';
 
-              return [
-                `[Source ${index + 1}: ${filename}, chunk ${chunk.chunk_id}]`,
-                chunk.content,
-              ].join('\n');
-            })
+                return [
+                  `[Source ${index + 1}: ${filename}, chunk ${chunk.chunk_id}]`,
+                  chunk.content,
+                ].join('\n');
+              },
+            )
             .join('\n\n---\n\n');
         } else {
           sendStatus(

@@ -13,11 +13,15 @@
     "@ai-sdk/react": "^4.0.143",
     "@supabase/supabase-js": "^2.117.3",
     "ai": "^7.0.140",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.57.0",
     "next": "16.4.0",
     "pdf-parse": "^1.1.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "server-only": "^0.0.1"
+    "server-only": "^0.0.1",
+    "tailwind-merge": "^3.7.0"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "^4",
